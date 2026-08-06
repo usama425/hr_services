@@ -31,7 +31,7 @@ from frappe.utils import (
 	nowdate,
 )
 
-from hr_services.permissions.contract_expiry import throw_unless_administrator
+from hr_services.permissions.notification_access import throw_unless_administrator
 
 SETTINGS_DOCTYPE = "Contract Expiry Notification Settings"
 LOG_DOCTYPE = "Contract Expiry Notification Log"
@@ -314,9 +314,7 @@ def send_contract_expiry_notifications():
 				message=traceback,
 			)
 
-	frappe.db.set_value(
-		SETTINGS_DOCTYPE, SETTINGS_DOCTYPE, "last_run_on", now_datetime(), update_modified=False
-	)
+	frappe.db.set_single_value(SETTINGS_DOCTYPE, "last_run_on", now_datetime())
 	frappe.db.commit()
 
 	return {"enabled": True, "sent": sent, "skipped": skipped, "failed": failed}

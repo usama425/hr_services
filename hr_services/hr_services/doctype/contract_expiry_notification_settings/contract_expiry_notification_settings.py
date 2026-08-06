@@ -5,7 +5,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from hr_services.permissions.contract_expiry import throw_unless_administrator
+from hr_services.permissions.notification_access import throw_unless_administrator
 
 
 class ContractExpiryNotificationSettings(Document):
