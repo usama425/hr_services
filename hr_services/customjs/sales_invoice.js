@@ -3,6 +3,13 @@
 
 frappe.ui.form.on('Sales Invoice', {
 	refresh: function(frm) {
+		//item description is editable after submit only for finance editors, and
+		//not on invoices cleared/reported to ZATCA (server enforces the same)
+		if(frm.doc.docstatus == 1){
+			const can_edit = frappe.user.has_role("Sales Invoice Description Editor")
+				&& !["CLEARED", "REPORTED"].includes(frm.doc.custom_zatca_status);
+			frm.fields_dict.items.grid.update_docfield_property("description", "read_only", can_edit ? 0 : 1);
+		}
 		//posting date is always editable while the invoice is a draft
 		if(frm.doc.docstatus == 0){
 			frm.doc.set_posting_time = 1;

@@ -227,7 +227,14 @@ doc_events = {
         "on_change": "hr_services.custompy.sales_invoice.remove_submitted_draft",
         "before_validate": "hr_services.custompy.sales_invoice.allow_posting_date_edit",
         "before_insert": "hr_services.custompy.sales_invoice.check_outstanding",
-        "on_update": "hr_services.custompy.sales_invoice.check_outstanding"
+        "on_update": "hr_services.custompy.sales_invoice.check_outstanding",
+        # finance editors may change item descriptions after submit (not ZATCA-cleared)
+        "before_update_after_submit": [
+            "hr_services.custompy.sales_invoice.validate_description_update_after_submit",
+            # Due Date editable after submit (Payment Schedule synced afterwards)
+            "hr_services.custompy.sales_invoice.hold_due_date_change",
+        ],
+        "on_update_after_submit": "hr_services.custompy.sales_invoice.apply_due_date_change"
     },
     "Purchase Invoice": {
         "before_insert": "hr_services.custompy.purchase_invoice.check_inv"
@@ -257,6 +264,11 @@ doc_events = {
     },
     "Salary Slip": {
         "validate": "hr_services.custompy.under_recruitment.validate_salary_slip"
+    },
+    # A cancelled Additional Salary must not stay linked on draft slips
+    # ("Cannot link cancelled document" on Payroll Entry submit).
+    "Additional Salary": {
+        "on_cancel": "hr_services.custompy.additional_salary.remove_from_draft_salary_slips"
     },
     # External (non @eliteresources.co) users are portal-only: no desk roles,
     # always Website User. Must run on every save because ERPNext re-adds the

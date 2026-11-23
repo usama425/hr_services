@@ -315,3 +315,66 @@ def check_outstanding(doc, method):
 			).format(sales_inv.name, sales_inv.outstanding_amount, return_total),
 			title=_("Error")
 		)
+
+# Item descriptions on SUBMITTED invoices: Sales Invoice Item.description is
+# allow_on_submit (Property Setter), restricted here to the finance editors and
+# to invoices not yet cleared/reported to ZATCA (the cleared XML holds the
+# original description, so the printed invoice must keep matching it).
+DESCRIPTION_EDITOR_ROLE = "Sales Invoice Description Editor"
+ZATCA_LOCKED_STATUSES = ("CLEARED", "REPORTED")
+
+
+def can_edit_submitted_description(doc):
+	return DESCRIPTION_EDITOR_ROLE in frappe.get_roles() and doc.get("custom_zatca_status") not in ZATCA_LOCKED_STATUSES
+
+
+def validate_description_update_after_submit(doc, method=None):
+	before = doc.get_doc_before_save()
+	if not before:
+		return
+	old = {d.name: d.description for d in before.items}
+	changed = [d.idx for d in doc.items if d.name in old and (d.description or "") != (old[d.name] or "")]
+	if not changed:
+		return
+	if DESCRIPTION_EDITOR_ROLE not in frappe.get_roles():
+		frappe.throw(_("Only users with the role {0} can change item descriptions on a submitted Sales Invoice.").format(frappe.bold(DESCRIPTION_EDITOR_ROLE)))
+	if doc.get("custom_zatca_status") in ZATCA_LOCKED_STATUSES:
+		frappe.throw(_("Item descriptions cannot be changed: this invoice is {0} with ZATCA, and the printed invoice must match the version ZATCA holds.").format(frappe.bold(doc.custom_zatca_status)))
+	doc.add_comment("Edit", _("Item description changed after submit on row(s) {0}").format(", ".join(map(str, changed))))
+
+
+# Due Date on SUBMITTED invoices. Sales Invoice.due_date is allow_on_submit, but
+# the form (ERPNext transaction.js) also copies it into the Payment Schedule row,
+# whose due_date is not, so the update failed with "Row #1: Not allowed to change
+# Due Date after submission". Payment Schedule is shared with purchase invoices
+# and orders, so instead of opening that field everywhere, the schedule change is
+# held back here and applied after the save, together with the ledger due dates
+# the receivable/ageing reports read.
+def hold_due_date_change(doc, method=None):
+	before = doc.get_doc_before_save()
+	if not before or getdate(doc.due_date) == getdate(before.due_date):
+		return
+	if doc.due_date and doc.posting_date and getdate(doc.due_date) < getdate(doc.posting_date):
+		frappe.throw(_("Due Date cannot be before Posting Date"))
+	old_rows = {r.name: r.due_date for r in before.payment_schedule}
+	for row in doc.payment_schedule:
+		if row.name in old_rows:
+			row.due_date = old_rows[row.name]
+	doc.flags.due_date_changed_from = before.due_date
+
+
+def apply_due_date_change(doc, method=None):
+	old_due = doc.flags.pop("due_date_changed_from", None) if doc.flags.get("due_date_changed_from") else None
+	if not old_due:
+		return
+	new_due = doc.due_date
+	if len(doc.payment_schedule) == 1:
+		row = doc.payment_schedule[0]
+		frappe.db.set_value("Payment Schedule", row.name, "due_date", new_due, update_modified=False)
+		row.due_date = new_due
+	# ledger rows that carried the old invoice due date
+	for dt in ("Payment Ledger Entry", "GL Entry"):
+		frappe.db.set_value(dt, {"voucher_type": "Sales Invoice", "voucher_no": doc.name, "due_date": old_due}, "due_date", new_due, update_modified=False)
+	doc.set_status(update=True)
+	doc.add_comment("Edit", _("Due Date changed after submit from {0} to {1}").format(
+		frappe.utils.formatdate(old_due), frappe.utils.formatdate(new_due)))
