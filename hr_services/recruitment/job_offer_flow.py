@@ -427,8 +427,8 @@ def relax_mandatory_while_under_recruitment(doc, method=None):
 
 # Documents an employee needs before HR can activate them (Under Recruitment -> Active),
 # plus Passport (non-Saudi) or National ID (Saudi).
+# IBAN is not required (an employee can be saved / activated without it).
 ACTIVATION_DOCUMENTS = (
-	("iban", "IBAN"),
 	("custom_iban_certificate", "IBAN Certificate"),
 	("custom_certificate_diploma", "Certificate / Diploma"),
 	("custom_cv", "CV/Resume"),

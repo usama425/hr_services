@@ -201,7 +201,7 @@ doc_events = {
         # Personal details become required only once the employee leaves Under Recruitment.
         "validate": [
             "hr_services.recruitment.job_offer_flow.relax_mandatory_while_under_recruitment",
-            # IBAN, IBAN Certificate, Certificate/Diploma, Passport, CV and Job Offer to activate.
+            # IBAN Certificate, Certificate/Diploma, Passport, CV and Job Offer to activate.
             "hr_services.recruitment.job_offer_flow.require_documents_to_activate",
         ]
     },

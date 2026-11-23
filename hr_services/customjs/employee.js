@@ -221,7 +221,7 @@ function toggle_under_recruitment_reqd(frm) {
 
 // Needed to activate an employee (Under Recruitment -> Active); checked on the server too.
 const BASE_ACTIVATION_DOCUMENTS = {
-	iban: 'IBAN', custom_iban_certificate: 'IBAN Certificate', custom_certificate_diploma: 'Certificate / Diploma',
+	custom_iban_certificate: 'IBAN Certificate', custom_certificate_diploma: 'Certificate / Diploma',
 	custom_cv: 'CV/Resume', custom_jo: 'Job Offer',
 };
 // Saudis give their National ID instead of a passport.

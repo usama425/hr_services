@@ -7,6 +7,9 @@ does not want adjustment entries. ERPNext's reports can take their opening balan
 * Trial Balance, Balance Sheet and financial report templates read the `Account Closing
   Balance` rows of the last submitted Period Closing Voucher (standard ERPNext behaviour).
 * The General Ledger report does not, so `patch_general_ledger` teaches it the same thing.
+* A Trial Balance whose range includes 31-12-2024 gets a report-only adjustment so the
+  balances on 31-12-2024 are the audited figures (P&L accounts close at 0). The Trial Balance
+  also follows the selected dates instead of the Fiscal Year filter.
 
 `apply()` stores the audited figures as such a snapshot: one Period Closing Voucher record
 (saved as submitted, but its posting never runs, so it creates NO GL Entry) plus one
@@ -163,6 +166,17 @@ def undo():
 		print("Nothing to undo: no audited closing snapshot found.")
 		return
 
+	later = frappe.db.get_value(
+		"Period Closing Voucher",
+		{"company": COMPANY, "docstatus": 1, "period_end_date": (">", snap.period_end_date)},
+		"name",
+	)
+	if later:
+		frappe.throw(
+			f"{later} closes a later period on top of the audited 2024 closing. "
+			f"Cancel {later} (and any later closing) first, then run undo."
+		)
+
 	if frappe.db.exists("GL Entry", {"voucher_type": "Period Closing Voucher", "voucher_no": snap.name}):
 		frappe.throw(f"{snap.name} has GL entries, so it is not the report-only snapshot. Not touching it.")
 
@@ -261,8 +275,10 @@ def _adjust_gl_entries(filters, gl_entries):
 		return gl_entries
 
 	by_account = filters.get("categorize_by") == "Categorize by Account"
-	if not (filters.get("account") or by_account):
-		return gl_entries  # without an account the report computes no opening at all
+	all_accounts_view = not (filters.get("account") or by_account)
+	if all_accounts_view and from_date > end:
+		# One "Opening" row for all accounts together: nets to 0 with or without the audit.
+		return gl_entries
 	if any(filters.get(f) for f in _UNSUPPORTED_FILTERS):
 		return gl_entries
 	if filters.get("categorize_by") == "Categorize by Party":
@@ -288,9 +304,20 @@ def _adjust_gl_entries(filters, gl_entries):
 		scope = set(leaf_accounts)
 
 	raw = defaultdict(float)
-	for g in gl_entries:
-		if g.account in scope and getdate(g.posting_date) <= end:
-			raw[g.account] += flt(g.debit) - flt(g.credit)
+	if all_accounts_view:
+		# The report fetched only entries from From Date on: take the full history up to
+		# 31-12-2024 straight from the ledger.
+		for account, balance in frappe.db.sql(
+			"""select account, sum(debit) - sum(credit) from `tabGL Entry`
+			where company = %s and is_cancelled = 0 and posting_date <= %s group by account""",
+			(filters.company, end),
+		):
+			if account in scope:
+				raw[account] = flt(balance)
+	else:
+		for g in gl_entries:
+			if g.account in scope and getdate(g.posting_date) <= end:
+				raw[g.account] += flt(g.debit) - flt(g.credit)
 
 	if from_date > end:
 		# Opening: replace everything up to 31-12-2024 by the audited balance (P&L accounts
@@ -299,18 +326,20 @@ def _adjust_gl_entries(filters, gl_entries):
 		targets = {a: snap.balances.get(a, 0) for a in scope}
 		gl_entries = [g for g in gl_entries if not (g.account in scope and getdate(g.posting_date) <= end)]
 	else:
-		# Period runs through 31-12-2024: add one adjustment line per balance sheet account so
-		# that the balance on 31-12-2024 equals the audited figure. P&L accounts stay raw.
+		# Period runs through 31-12-2024: add one adjustment line per account so that the
+		# balance on 31-12-2024 equals the audited figure (P&L accounts close at 0, as in the
+		# Trial Balance and after a normal year closing).
 		label = _("Audit adjustment to audited closing as on {0} (report only, not posted)")
 		targets = {
-			a: snap.balances.get(a, 0) - raw[a] for a in scope if leaf_accounts.get(a) == "Balance Sheet"
+			a: (snap.balances.get(a, 0) if leaf_accounts.get(a) == "Balance Sheet" else 0) - raw[a]
+			for a in scope
 		}
 
 	label = label.format(frappe.format(end, {"fieldtype": "Date"}))
 	extra = []
 	for account in sorted(targets):
-		amount = flt(targets[account], 2)
-		if not amount:
+		amount = targets[account]  # exact, so the balance lands on the audited figure
+		if abs(amount) < 0.0005:
 			continue
 		debit, credit = (amount, 0) if amount > 0 else (0, -amount)
 		extra.append(
@@ -389,6 +418,121 @@ def _wrap_restriction_check(original):
 	return has_gl_entry_restrictions
 
 
+
+# ---------------------------------------------------------------------------------------
+# Trial Balance report: closing of 2024 = audited figures
+# ---------------------------------------------------------------------------------------
+# The opening of 2025 already comes from the snapshot (standard ERPNext). For a Trial Balance
+# that ends on 31-12-2024, one report-only adjustment per account is added to the Debit /
+# Credit columns so the Closing columns show the audited balances: balance sheet accounts
+# close on the audited figure, P&L accounts close at 0 (their result is inside 331, as after
+# a normal year closing). Opening stays the raw ledger. Totals still balance. Nothing posted.
+
+_TB_UNSUPPORTED_FILTERS = ("cost_center", "project", "finance_book")
+
+
+def _tb_snapshot_applies(filters):
+	if not filters or not filters.get("company"):
+		return None
+	snap = _get_snapshot_balances(filters.company)
+	if not snap:
+		return None
+	end = getdate(snap.period_end_date)
+	if not (getdate(filters.from_date) <= end <= getdate(filters.to_date)):
+		return None
+	if any(filters.get(f) for f in _TB_UNSUPPORTED_FILTERS):
+		return None
+	company_currency = frappe.get_cached_value("Company", filters.company, "default_currency")
+	if filters.get("presentation_currency") and filters.presentation_currency != company_currency:
+		return None
+	for dim in frappe.get_all("Accounting Dimension", filters={"disabled": 0}, pluck="fieldname"):
+		if filters.get(dim):
+			return None
+	return snap
+
+
+def _wrap_tb_get_data(original):
+	def get_data(filters, *args, **kwargs):
+		frappe.local.erc_tb_filters = filters
+		try:
+			return original(filters, *args, **kwargs)
+		finally:
+			frappe.local.erc_tb_filters = None
+
+	get_data.erc_audited_closing = True
+	return get_data
+
+
+def _wrap_tb_calculate_values(original, prepare_opening_closing):
+	def calculate_values(accounts, gl_entries_by_account, opening_balances, show_net_values, *args, **kwargs):
+		filters = getattr(frappe.local, "erc_tb_filters", None)
+		try:
+			snap = _tb_snapshot_applies(filters) if kwargs.get("ignore_reporting_currency", True) else None
+		except Exception:
+			frappe.log_error(title="Audited closing: Trial Balance check failed")
+			snap = None
+		if not snap:
+			return original(accounts, gl_entries_by_account, opening_balances, show_net_values, *args, **kwargs)
+
+		original(accounts, gl_entries_by_account, opening_balances, False, *args, **kwargs)
+		end = getdate(snap.period_end_date)
+		after_end = {}
+		if getdate(filters.to_date) > end:
+			# Range runs past 31-12-2024: the raw balance on 31-12-2024 is the closing minus
+			# the movements after it (same entries the report counts).
+			ignore_is_opening = kwargs.get("ignore_is_opening") or (args[0] if args else 0)
+			# same Period Closing Voucher entries (e.g. the 2025 closing) as the report counts
+			with_pcv = flt(filters.get("with_period_closing_entry_for_current_period"))
+			after_end = dict(
+				frappe.db.sql(
+					f"""select account, sum(debit) - sum(credit) from `tabGL Entry`
+					where company = %s and is_cancelled = 0 and posting_date > %s and posting_date <= %s
+					{"" if with_pcv else "and voucher_type != 'Period Closing Voucher'"}
+					{"" if ignore_is_opening else "and is_opening = 'No'"}
+					group by account""",
+					(filters.company, end, getdate(filters.to_date)),
+				)
+			)
+		for d in accounts:
+			if d.get("is_group"):
+				continue
+			raw = flt(d["closing_debit"]) - flt(d["closing_credit"]) - flt(after_end.get(d.name))
+			target = snap.balances.get(d.name, 0) if d.get("report_type") == "Balance Sheet" else 0
+			adj = target - raw  # exact, so the closing equals the audited figure to the last decimal
+			if adj > 1e-9:
+				d["debit"] += adj
+			elif adj < -1e-9:
+				d["credit"] += -adj
+			d["closing_debit"] = d["opening_debit"] + d["debit"]
+			d["closing_credit"] = d["opening_credit"] + d["credit"]
+		if show_net_values:
+			for d in accounts:
+				prepare_opening_closing(d)
+
+	calculate_values.erc_audited_closing = True
+	return calculate_values
+
+
+def _wrap_tb_validate_filters(original, validate_date_range):
+	"""Trial Balance follows the selected From / To Date instead of forcing them into the
+	selected Fiscal Year: the fiscal year is taken from From Date (P&L opening starts at its
+	start) and the range may cross years."""
+	from erpnext.accounts.utils import get_fiscal_year
+
+	def validate_filters(filters):
+		if not (filters.get("from_date") and filters.get("to_date")):
+			return original(filters)
+		filters.from_date, filters.to_date = getdate(filters.from_date), getdate(filters.to_date)
+		fy = get_fiscal_year(filters.from_date, company=filters.get("company"), as_dict=True)
+		filters.fiscal_year = fy.name
+		filters.year_start_date = getdate(fy.year_start_date)
+		filters.year_end_date = getdate(fy.year_end_date)
+		validate_date_range(filters)
+
+	validate_filters.erc_audited_closing = True
+	return validate_filters
+
+
 def patch_general_ledger(*args, **kwargs):
 	"""before_request / before_job hook: patch the reports once per process."""
 	from erpnext.accounts.report import financial_statements
@@ -399,6 +543,19 @@ def patch_general_ledger(*args, **kwargs):
 	for module in (trial_balance, financial_statements):
 		if not getattr(module.has_gl_entry_restrictions, "erc_audited_closing", False):
 			module.has_gl_entry_restrictions = _wrap_restriction_check(module.has_gl_entry_restrictions)
+
+	# Trial Balance ending 31-12-2024 closes on the audited figures.
+	for fn in ("get_data", "get_data_duckdb"):
+		if hasattr(trial_balance, fn) and not getattr(getattr(trial_balance, fn), "erc_audited_closing", False):
+			setattr(trial_balance, fn, _wrap_tb_get_data(getattr(trial_balance, fn)))
+	if not getattr(trial_balance.validate_filters, "erc_audited_closing", False):
+		trial_balance.validate_filters = _wrap_tb_validate_filters(
+			trial_balance.validate_filters, trial_balance.validate_date_range
+		)
+	if not getattr(trial_balance.calculate_values, "erc_audited_closing", False):
+		trial_balance.calculate_values = _wrap_tb_calculate_values(
+			trial_balance.calculate_values, trial_balance.prepare_opening_closing
+		)
 
 	if getattr(general_ledger.get_gl_entries, "erc_audited_closing", False):
 		return
