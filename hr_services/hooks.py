@@ -98,8 +98,12 @@ before_request = [
 	"hr_services.scheduled_maintenance.before_request",
 	# General Ledger shows the audited 31-12-2024 closing (see custompy/audited_closing.py)
 	"hr_services.custompy.audited_closing.patch_general_ledger",
+	"hr_services.custompy.zatca_manual.patch_quietly",
 ]
-before_job = ["hr_services.custompy.audited_closing.patch_general_ledger"]
+before_job = [
+	"hr_services.custompy.audited_closing.patch_general_ledger",
+	"hr_services.custompy.zatca_manual.patch_quietly",
+]
 
 after_sync = ["hr_services.teams_excel_notify.install.quiet_scheduler_log"]
 # Runs before any app's patches (see upgrade_compat.fill_contract_party_full_name).
@@ -222,6 +226,8 @@ doc_events = {
         "on_trash": "hr_services.custompy.audited_closing.protect_snapshot",
     },
     "Sales Invoice": {
+        # ZATCA: submitting creates the QR only, never sends (see zatca_manual.py)
+        "before_submit": "hr_services.custompy.zatca_manual.before_submit",
         "on_submit": "hr_services.custompy.sales_invoice.new_rec",
         # Deletes the submitted draft once zatca_erpgulf's on_submit hook is done
         "on_change": "hr_services.custompy.sales_invoice.remove_submitted_draft",
