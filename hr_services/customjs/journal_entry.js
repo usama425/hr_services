@@ -29,5 +29,7 @@ frappe.ui.form.on("Journal Entry", {
 	},
 	refresh(frm) {
 		hr_services_set_payroll_entry_query(frm);
+		// "Add multiple" button on Accounting Entries: ERPNext v16 no longer adds it
+		frm.get_field("accounts").grid.set_multiple_add("account");
 	},
 });
