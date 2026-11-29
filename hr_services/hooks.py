@@ -187,6 +187,8 @@ override_doctype_class = {
     "Employee": "hr_services.overrides.employee_master.CustomEmployeeMaster",
     "Payroll Entry": "hr_services.overrides.payroll_entry.CustomPayrollEntry",
     "Contract": "hr_services.overrides.contract.CustomContract",
+    # No duplicate applicant email check on Job Offer
+    "Job Offer": "hr_services.overrides.job_offer.CustomJobOffer",
 }
 
 # Document Events
@@ -212,7 +214,10 @@ doc_events = {
     # Recruitment flow (workflow "Job Offer Recruitment"): stage checks, update log,
     # and the recruitment Excel sheet sync.
     "Job Offer": {
-        "validate": "hr_services.recruitment.job_offer_flow.validate",
+        "validate": [
+            "hr_services.recruitment.job_offer_flow.validate",
+            "hr_services.recruitment.education_discount.set_education_discount",
+        ],
         "before_update_after_submit": "hr_services.recruitment.job_offer_flow.validate",
         "on_change": "hr_services.recruitment.job_offer_flow.on_change",
         "on_cancel": "hr_services.recruitment.job_offer_flow.on_cancel"

@@ -9,6 +9,13 @@ frappe.ui.form.on('Job Offer', {
 			return { filters: { custom_for_job_offer: 1 } };
 		});
 
+		// Riyadh Schools: the education fees discount depends on the location (education_discount.py)
+		frm.set_query("custom_location", function() {
+			if (frm.doc.custom_project != "PROJ-0022") return {};
+			return { filters: { name: ["in", ["Hittin", "RDC- Malqa", "Misk School", "Khuzam", "Head Office (HO)",
+				"Nursery", "Nursery Hittin", "ELA", "Football Academy", "Misk Sport"]] } };
+		});
+
 		if(frm.doc.__islocal){
 			var new_row = cur_frm.add_child('custom_salary_details');
 			new_row.salary_components = 'Basic Salary';
