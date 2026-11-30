@@ -17,6 +17,10 @@ const hr_services_set_payroll_entry_query = (frm) => {
 				filters: { entry_side: entry_side },
 			};
 		}
+		if (row.reference_type === "Request For Payment") {
+			// RFPs still under approval (draft) can be referenced too, as in v14; not cancelled ones
+			return { filters: [["Request For Payment", "docstatus", "<", 2]] };
+		}
 		return previous_query ? previous_query(doc, cdt, cdn) : {};
 	};
 	query.hr_services_payroll_query = true;
