@@ -122,11 +122,11 @@ def copy_attachments(source_doc, target_doc):
 
 def _pdf_reader(content):
 	"""PdfReader over a copy rewritten by pikepdf (qpdf), which repairs damaged PDFs
-	PyPDF2 cannot write, e.g. signed PDFs missing a stream /Length ("Stream length
+	pypdf cannot write, e.g. signed PDFs missing a stream /Length ("Stream length
 	not defined"). Falls back to the original bytes if pikepdf cannot open the file.
 	"""
 	from io import BytesIO
-	from PyPDF2 import PdfReader
+	from pypdf import PdfReader
 	import pikepdf
 
 	try:
@@ -155,7 +155,7 @@ def merge_attachments_to_invoice(invoice, file_names, include_print=1, print_for
 	"""
 	import json
 	from io import BytesIO
-	from PyPDF2 import PdfReader, PdfWriter
+	from pypdf import PdfReader, PdfWriter
 	from PIL import Image
 	from frappe.utils import cint
 	from frappe.utils.pdf import get_file_data_from_writer
@@ -215,7 +215,7 @@ def merge_attachments_to_invoice(invoice, file_names, include_print=1, print_for
 				reader = _pdf_reader(content)
 				if reader.is_encrypted:
 					reader.decrypt("")
-				# PyPDF2 reads objects lazily, so a damaged file would otherwise only
+				# pypdf reads objects lazily, so a damaged file would otherwise only
 				# fail when the merged PDF is written, taking every other file with it.
 				# Writing it on its own first skips just that file.
 				part = PdfWriter()
