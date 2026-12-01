@@ -92,7 +92,7 @@ page_renderer = ["hr_services.expiry_notice.ExpiryNoticePage"]
 
 # Scheduled maintenance (see hr_services/scheduled_maintenance.py): a countdown banner
 # on the desk and login page, then every request is blocked from the start time.
-app_include_js = ["/assets/hr_services/js/maintenance_banner.js"]
+app_include_js = ["/assets/hr_services/js/maintenance_banner.js", "/assets/hr_services/js/gl_redirect.js"]
 web_include_js = ["/assets/hr_services/js/maintenance_banner.js"]
 before_request = [
 	"hr_services.scheduled_maintenance.before_request",

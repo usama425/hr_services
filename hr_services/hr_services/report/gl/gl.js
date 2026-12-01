@@ -206,6 +206,9 @@ frappe.query_reports["GL"] = {
 	],
 
 	onload: function (report) {
+		// shown to users as "General Ledger" (public/js/gl_redirect.js sends General Ledger here)
+		report.page.set_title(__("General Ledger"));
+		frappe.utils.set_title(__("General Ledger"));
 		report.page.add_inner_button(__("Excel: Sheet per Account"), function () {
 			open_url_post(
 				"/api/method/hr_services.hr_services.report.gl.gl.export_sheet_per_account",
