@@ -9,6 +9,7 @@
  "field_order": [
   "employee_no",
   "employee_name",
+  "iqama",
   "advance_type",
   "column_break_nht8u",
   "advance_amount",
@@ -35,6 +36,15 @@
    "read_only": 1
   },
   {
+   "fetch_from": "employee_no.iqama_national_id",
+   "fieldname": "iqama",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "columns": 1,
+   "label": "Iqama / National ID",
+   "read_only": 1
+  },
+  {
    "columns": 2,
    "fieldname": "advance_type",
    "fieldtype": "Link",
@@ -54,7 +64,7 @@
    "label": "Adv Amount"
   },
   {
-   "columns": 2,
+   "columns": 1,
    "fieldname": "monthly_repay_amount",
    "fieldtype": "Currency",
    "in_list_view": 1,
@@ -76,7 +86,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-10 12:00:00.000000",
+ "modified": "2026-12-01 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "HR Services",
  "name": "RFP Employee Advances",
