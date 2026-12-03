@@ -217,8 +217,12 @@ doc_events = {
         "validate": [
             "hr_services.recruitment.job_offer_flow.validate",
             "hr_services.recruitment.education_discount.set_education_discount",
+            "hr_services.custompy.job_offer.set_total_salary",
         ],
-        "before_update_after_submit": "hr_services.recruitment.job_offer_flow.validate",
+        "before_update_after_submit": [
+            "hr_services.recruitment.job_offer_flow.validate",
+            "hr_services.custompy.job_offer.set_total_salary",
+        ],
         "on_change": "hr_services.recruitment.job_offer_flow.on_change",
         "on_cancel": "hr_services.recruitment.job_offer_flow.on_cancel"
     },

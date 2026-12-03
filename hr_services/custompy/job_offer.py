@@ -3,6 +3,7 @@
 
 import frappe
 from frappe.model.mapper import get_mapped_doc
+from frappe.utils import flt
 import json
 
 @frappe.whitelist()
@@ -121,3 +122,12 @@ def get_terms_and_conditions(template_name, doc):
 
 	if terms_and_conditions.custom_terms_and_conditions_in_arabic:
 		return frappe.render_template(terms_and_conditions.custom_terms_and_conditions_in_arabic, doc)
+
+
+def set_total_salary(doc, method=None):
+	"""Job Offer validate: Total Salary = sum of the Salary Details amounts.
+
+	The form only recalculated it when an Amount cell was edited, so rows filled another way
+	(pasted, imported, duplicated, set by code) left the total at 0.
+	"""
+	doc.custom_total_salary = sum(flt(row.amount) for row in doc.get("custom_salary_details") or [])

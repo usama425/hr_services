@@ -204,7 +204,7 @@ frappe.ui.form.on("Contract Details", {
 function calculate_salary(frm){
     let total = 0;
 	for(let i in frm.doc.custom_salary_details){
-		total += frm.doc.custom_salary_details[i].amount;
+		total += flt(frm.doc.custom_salary_details[i].amount);
 	}
 	frm.set_value("custom_total_salary", total);
 	frm.refresh();
