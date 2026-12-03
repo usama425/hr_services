@@ -241,6 +241,8 @@ doc_events = {
         # Deletes the submitted draft once zatca_erpgulf's on_submit hook is done
         "on_change": "hr_services.custompy.sales_invoice.remove_submitted_draft",
         "before_validate": "hr_services.custompy.sales_invoice.allow_posting_date_edit",
+        # a full return takes its invoice's VAT/totals (no 0.001 rounding gap left outstanding)
+        "validate": "hr_services.custompy.sales_invoice.copy_invoice_amounts_to_full_return",
         "before_insert": "hr_services.custompy.sales_invoice.check_outstanding",
         "on_update": "hr_services.custompy.sales_invoice.check_outstanding",
         # finance editors may change item descriptions after submit (not ZATCA-cleared)

@@ -378,3 +378,64 @@ def apply_due_date_change(doc, method=None):
 	doc.set_status(update=True)
 	doc.add_comment("Edit", _("Due Date changed after submit from {0} to {1}").format(
 		frappe.utils.formatdate(old_due), frappe.utils.formatdate(new_due)))
+
+
+# Tax row and header amounts a full return takes over from its invoice (sign flipped)
+_RETURN_TAX_FIELDS = (
+	"tax_amount", "base_tax_amount", "tax_amount_after_discount_amount",
+	"base_tax_amount_after_discount_amount", "total", "base_total",
+)
+_RETURN_TOTAL_FIELDS = (
+	"total_taxes_and_charges", "base_total_taxes_and_charges", "grand_total", "base_grand_total",
+	"rounded_total", "base_rounded_total", "rounding_adjustment", "base_rounding_adjustment",
+)
+
+
+def copy_invoice_amounts_to_full_return(doc, method=None):
+	"""Sales Invoice validate: a full return takes the VAT and totals of its invoice, sign flipped.
+
+	ERPNext recalculates a return's VAT from the rates, and the "Banker's Rounding (legacy)" method
+	rounds an exact half up for +x.xxx5 but toward zero for -x.xxx5. A full return then came out
+	0.001 smaller than its invoice, which kept 0.001 outstanding and showed the invoice as Overdue.
+	Partial returns (different net total) are left to ERPNext's own calculation.
+	"""
+	if not (doc.is_return and doc.return_against) or doc.get("is_pos"):
+		return
+	original = frappe.get_doc("Sales Invoice", doc.return_against)
+	precision = doc.precision("grand_total") or 2
+	tolerance = 0.5 / 10**precision
+
+	same_lines = (
+		original.docstatus == 1
+		and flt(doc.conversion_rate) == flt(original.conversion_rate)
+		and abs(flt(doc.net_total) + flt(original.net_total)) < tolerance
+		and abs(flt(doc.total) + flt(original.total)) < tolerance
+		and len(doc.items) == len(original.items)
+		and len(doc.taxes) == len(original.taxes)
+		and all(
+			t.account_head == o.account_head and flt(t.rate) == flt(o.rate)
+			for t, o in zip(doc.taxes, original.taxes)
+		)
+	)
+	# only rounding may differ: at most 1 unit of the last decimal per tax row
+	if not same_lines or abs(flt(doc.grand_total) + flt(original.grand_total)) > (len(doc.taxes) + 0.5) / 10**precision:
+		return
+
+	before = flt(doc.grand_total)
+	for t, o in zip(doc.taxes, original.taxes):
+		for f in _RETURN_TAX_FIELDS:
+			t.set(f, -flt(o.get(f)))
+	for f in _RETURN_TOTAL_FIELDS:
+		doc.set(f, -flt(original.get(f)))
+
+	delta = flt(doc.grand_total) - before
+	if delta and flt(doc.outstanding_amount):
+		# only when the return keeps its own outstanding (update_outstanding_for_self)
+		doc.outstanding_amount = flt(flt(doc.outstanding_amount) + delta, precision)
+	if delta:
+		from frappe.utils import money_in_words
+
+		doc.in_words = money_in_words(abs(doc.rounded_total or doc.grand_total), doc.currency)
+		doc.base_in_words = money_in_words(
+			abs(doc.base_rounded_total or doc.base_grand_total), doc.company_currency or doc.currency
+		)
